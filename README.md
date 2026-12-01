@@ -1,8 +1,8 @@
-# NeuroCGM
+# GlucoHorizon
 
 An offline, on-device Android Continuous Glucose Monitoring (CGM) 30-minute metabolic risk forecasting application built in Flutter (Dart) and executed locally via **ONNX Runtime (`flutter_onnxruntime`)**.
 
-NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit (**GRU**) neural network entirely inside an offline Android mobile application with zero cloud dependency. It pairs a decoupled loopback HTTP Virtual CGM API pre-loaded with **60 days (17,280 readings) of synthetic 5-minute test history** and a **5-second Fast-Forward prototype clock** alongside external CGM REST support and direct 5-minute manual tracking. External CGM servers must implement the NeuroCGM REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key` header authentication) or sit behind an adapter bridge (e.g., for Nightscout or Dexcom Share). On-device `BaselineCalibrator` computes long-term baseline mean/std and runs a bounded 1D `ISF` search while clinical probability thresholds remain locked at `0.55 / 0.55` on mobile (whereas `precision_recall_curve` threshold tuning runs in the offline Python calibration pipeline), and all internal parameters are locked read-only on patient screens.
+GlucoHorizon runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit (**GRU**) neural network entirely inside an offline Android mobile application with zero cloud dependency. It pairs a decoupled loopback HTTP Virtual CGM API pre-loaded with **60 days (17,280 readings) of synthetic 5-minute test history** and a **5-second Fast-Forward prototype clock** alongside external CGM REST support and direct 5-minute manual tracking. External CGM servers must implement the GlucoHorizon REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key` header authentication) or sit behind an adapter bridge (e.g., for Nightscout or Dexcom Share). On-device `BaselineCalibrator` computes long-term baseline mean/std and runs a bounded 1D `ISF` search while clinical probability thresholds remain locked at `0.55 / 0.55` on mobile (whereas `precision_recall_curve` threshold tuning runs in the offline Python calibration pipeline), and all internal parameters are locked read-only on patient screens.
 
 ---
 
@@ -76,7 +76,7 @@ NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit 
 ```
 
 ### 2.1 Loopback Virtual CGM HTTP Server (`lib/virtual_device/virtual_cgm_server.dart`)
-- **Pre-Loaded Synthetic 2-Month Test Dataset:** On `start()`, deterministically synthesizes **60 days (`17,280` 5-minute readings)** featuring circadian excursions, 3 daily meals with insulin boluses, occasional post-meal hyperglycemia (`> 185 mg/dL`), and nocturnal/post-bolus dips (`< 72 mg/dL`), clamped to `[45.0, 340.0] mg/dL`. These readings are synthetic physiological test data used to exercise the sync and calibration pipeline—true personal calibration requires real patient history from an external endpoint implementing the NeuroCGM REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key`, or an adapter bridge for Nightscout/Dexcom Share).
+- **Pre-Loaded Synthetic 2-Month Test Dataset:** On `start()`, deterministically synthesizes **60 days (`17,280` 5-minute readings)** featuring circadian excursions, 3 daily meals with insulin boluses, occasional post-meal hyperglycemia (`> 185 mg/dL`), and nocturnal/post-bolus dips (`< 72 mg/dL`), clamped to `[45.0, 340.0] mg/dL`. These readings are synthetic physiological test data used to exercise the sync and calibration pipeline—true personal calibration requires real patient history from an external endpoint implementing the GlucoHorizon REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key`, or an adapter bridge for Nightscout/Dexcom Share).
 - **Strict `X-API-Key` Auth:** Binds exclusively to `InternetAddress.loopbackIPv4` (`127.0.0.1:8787`, falling back to ephemeral port `0` if busy) and enforces header `X-API-Key` across all routes (`HTTP 401` on missing/invalid key):
   - `GET /v1/health` — Device ID, sampling interval, `pace_seconds` (`300` or `5`), preloaded days (`60`), and total reading count.
   - `GET /v1/history?days=60` — Streams trailing 1–60 days of compact 5-minute `timestamp_ms`, `cgm`, `bolus`, `carbs`, and `basal` JSON records (`HttpCgmApiClient` decodes the payload off the UI thread on the client side via `Isolate.run`).
@@ -259,6 +259,7 @@ tool/
   - Release ProGuard keep rule: `-keep class ai.onnxruntime.** { *; }`
 
 ### Local Verification & APK Build Commands
+
 ```bash
 # 1. Fetch Dart/Flutter dependencies
 flutter pub get
