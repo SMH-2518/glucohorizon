@@ -1,18 +1,13 @@
 import 'dart:typed_data';
 
-/// Abstract contract for edge neural inference engines.
-///
-/// Designed with clean decoupling so the inference layer can be swapped
-/// (e.g. to custom C++ AVX2 Dart FFI) without modifying DSP or UI code.
+/// Abstract neural inference engine contract enabling runtime swap between
+/// `flutter_onnxruntime` and future ARM64 NEON C++ Dart FFI kernels.
 abstract class InferenceEngine {
-  /// Compiles runtime graph and prepares model weights in memory.
   Future<void> init();
 
-  /// Runs forward pass with temporal [1, 6, 3] and static [1, 5] tensors.
-  ///
-  /// Returns a 3-element probability array: `[probNormal, probHypo, probHyper]`.
+  /// Executes forward pass over temporal `[1, 6, 3]` and static `[1, 5]` inputs,
+  /// returning `[P(Normal), P(Hypo), P(Hyper)]`.
   Future<List<double>> predict(Float32List temporal, Float32List staticFeatures);
 
-  /// Releases native memory, sessions, and underlying hardware resources.
   Future<void> dispose();
 }

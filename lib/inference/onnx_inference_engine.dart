@@ -2,8 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'inference_engine.dart';
 
-/// Production Edge Neural Inference Engine executing on-device forward passes
-/// of `assets/cgm_model.onnx` via the `flutter_onnxruntime` package.
+/// On-device ONNX Runtime inference engine executing `assets/cgm_model.onnx`.
 class OnnxInferenceEngine implements InferenceEngine {
   static const String modelAssetPath = 'assets/cgm_model.onnx';
 
@@ -20,7 +19,6 @@ class OnnxInferenceEngine implements InferenceEngine {
     final onnxRuntime = OnnxRuntime();
     _session = await onnxRuntime.createSessionFromAsset(modelAssetPath);
 
-    // Dynamically bind input tensor names from graph inspection
     final names = _session!.inputNames;
     for (final name in names) {
       final lower = name.toLowerCase();
@@ -31,8 +29,8 @@ class OnnxInferenceEngine implements InferenceEngine {
       }
     }
 
-    _temporalInputName ??= names.isNotEmpty ? names[0] : 'temporal_input';
-    _staticInputName ??= names.length > 1 ? names[1] : 'static_input';
+    _temporalInputName ??= names.isNotEmpty ? names[0] : 'final_temporal_input';
+    _staticInputName ??= names.length > 1 ? names[1] : 'final_static_input';
   }
 
   @override
@@ -49,7 +47,6 @@ class OnnxInferenceEngine implements InferenceEngine {
     Map<String, OrtValue>? outputs;
 
     try {
-      // Create exact native input tensors: temporal [1, 6, 3] and static [1, 5]
       temporalValue = await OrtValue.fromList(temporal, [1, 6, 3]);
       staticValue = await OrtValue.fromList(staticFeatures, [1, 5]);
 
@@ -58,9 +55,7 @@ class OnnxInferenceEngine implements InferenceEngine {
         _staticInputName!: staticValue,
       };
 
-      // Execute on-device forward pass
       outputs = await _session!.run(inputs);
-
       if (outputs.isEmpty) {
         throw StateError('ONNX forward pass returned empty outputs');
       }
@@ -74,7 +69,6 @@ class OnnxInferenceEngine implements InferenceEngine {
         (flattened[2] as num).toDouble(),
       ];
     } finally {
-      // Memory Safety: explicitly dispose all allocated native tensors
       await temporalValue?.dispose();
       await staticValue?.dispose();
       if (outputs != null) {

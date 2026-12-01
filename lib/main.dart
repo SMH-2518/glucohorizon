@@ -1,46 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'state/cgm_controller.dart';
-import 'ui/dashboard_screen.dart';
+import 'state/app_controller.dart';
+import 'ui/screens/home_shell.dart';
+import 'ui/screens/setup_flow_screen.dart';
+import 'ui/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Set dark system navigation bar & status bar overlays for cyber-medical immersion
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: CyberTheme.background,
+      systemNavigationBarColor: AppTheme.background,
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
 
-  final controller = CgmController();
+  final controller = AppController();
   runApp(NeuroCgmApp(controller: controller));
 }
 
-/// Root Application Widget for NeuroCGM Edge Forecasting.
+/// Root Application Widget routing cleanly between onboarding setup and the active monitor workspace.
 class NeuroCgmApp extends StatelessWidget {
-  final CgmController controller;
+  final AppController controller;
 
   const NeuroCgmApp({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NeuroCGM Edge',
+      title: 'NeuroCGM',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: CyberTheme.background,
+        scaffoldBackgroundColor: AppTheme.background,
         colorScheme: const ColorScheme.dark(
-          primary: CyberTheme.primaryCyan,
-          surface: CyberTheme.card,
+          primary: AppTheme.accentCyan,
+          surface: AppTheme.card,
         ),
         useMaterial3: true,
       ),
-      home: DashboardScreen(controller: controller),
+      home: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          return controller.isSetupComplete
+              ? HomeShell(controller: controller)
+              : SetupFlowScreen(controller: controller);
+        },
+      ),
     );
   }
 }
