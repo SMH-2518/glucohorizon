@@ -2,7 +2,7 @@
 
 An offline, on-device Android Continuous Glucose Monitoring (CGM) 30-minute metabolic risk forecasting application built in Flutter (Dart) and executed locally via **ONNX Runtime (`flutter_onnxruntime`)**.
 
-NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit (**GRU**) neural network entirely inside an offline Android mobile application with zero cloud dependency. It pairs a decoupled loopback HTTP Virtual CGM API pre-loaded with **60 days (17,280 readings) of 5-minute history** and a **5-second Fast-Forward prototype clock** alongside external CGM REST support and direct 5-minute manual tracking. All baseline parameters and clinical probability thresholds are computed automatically from 60-day history (via bounded F1-guardrailed scalar calibration) or initialized from validated general adult cohort defaults and locked read-only on patient screens.
+NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit (**GRU**) neural network entirely inside an offline Android mobile application with zero cloud dependency. It pairs a decoupled loopback HTTP Virtual CGM API pre-loaded with **60 days (17,280 readings) of synthetic 5-minute test history** and a **5-second Fast-Forward prototype clock** alongside external CGM REST support and direct 5-minute manual tracking. External CGM servers must implement the NeuroCGM REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key` header authentication) or sit behind an adapter bridge (e.g., for Nightscout or Dexcom Share). On-device `BaselineCalibrator` computes long-term baseline mean/std and runs a bounded 1D `ISF` search while clinical probability thresholds remain locked at `0.55 / 0.55` on mobile (whereas `precision_recall_curve` threshold tuning runs in the offline Python calibration pipeline), and all internal parameters are locked read-only on patient screens.
 
 ---
 
@@ -20,9 +20,10 @@ NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit 
 ```text
 +------------------------------------------------------------------------------+
 | 1. SETUP & INGESTION (TrackingMode - Strictly Isolated Workspace)            |
-|   [apiExternal]       HttpCgmApiClient -> HTTPS External CGM REST API        |
+|   [apiExternal]       HttpCgmApiClient -> External CGM REST Contract       |
+|                       (/v1/* + X-API-Key, or Nightscout/Dexcom adapter)      |
 |   [apiVirtualDevice]  HttpCgmApiClient -> http://127.0.0.1 (VirtualCgmServer)|
-|                       (Pre-loaded 60-day / 17,280-tick dataset + 5s FF mode) |
+|                       (Synthetic 60d / 17,280-tick test feed + 5s FF mode)   |
 |   [manual]            Direct 5-min check-in + silent 11-reading FIR primer   |
 +--------------------------------------+---------------------------------------+
                                        | CGMTick (Isolate.run JSON decode for 60d sync)
@@ -49,7 +50,7 @@ NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit 
                                        v
 +------------------------------------------------------------------------------+
 | 4. ON-DEVICE ONNX INFERENCE ENGINE (lib/inference/onnx_inference_engine.dart)|
-|   - Executes assets/cgm_model.onnx (499,801 bytes, opset 15, 117,781 params) |
+|   - Executes assets/cgm_model.onnx (499,801 bytes, opset 15, 117,766 FP32 wts)|
 |   - Explicit OrtValue native tensor disposal inside finally block            |
 |   - Outputs raw softmax probabilities: [P(Normal), P(Hypo), P(Hyper)]        |
 +--------------------------------------+---------------------------------------+
@@ -75,10 +76,10 @@ NeuroCGM runs a Feature-wise Linearly Modulated (**FiLM**) Gated Recurrent Unit 
 ```
 
 ### 2.1 Loopback Virtual CGM HTTP Server (`lib/virtual_device/virtual_cgm_server.dart`)
-- **Pre-Loaded 2-Month Dataset:** On `start()`, deterministically synthesizes **60 days (`17,280` 5-minute readings)** featuring circadian excursions, 3 daily meals with insulin boluses, occasional post-meal hyperglycemia (`> 185 mg/dL`), and nocturnal/post-bolus dips (`< 72 mg/dL`), clamped to `[45.0, 340.0] mg/dL`.
+- **Pre-Loaded Synthetic 2-Month Test Dataset:** On `start()`, deterministically synthesizes **60 days (`17,280` 5-minute readings)** featuring circadian excursions, 3 daily meals with insulin boluses, occasional post-meal hyperglycemia (`> 185 mg/dL`), and nocturnal/post-bolus dips (`< 72 mg/dL`), clamped to `[45.0, 340.0] mg/dL`. These readings are synthetic physiological test data used to exercise the sync and calibration pipeline—true personal calibration requires real patient history from an external endpoint implementing the NeuroCGM REST contract (`/v1/health`, `/v1/history`, `/v1/latest`, `/v1/events` with `X-API-Key`, or an adapter bridge for Nightscout/Dexcom Share).
 - **Strict `X-API-Key` Auth:** Binds exclusively to `InternetAddress.loopbackIPv4` (`127.0.0.1:8787`, falling back to ephemeral port `0` if busy) and enforces header `X-API-Key` across all routes (`HTTP 401` on missing/invalid key):
   - `GET /v1/health` — Device ID, sampling interval, `pace_seconds` (`300` or `5`), preloaded days (`60`), and total reading count.
-  - `GET /v1/history?days=60` — Streams trailing 1–60 days of 5-minute `timestamp_ms`, `cgm`, `bolus`, `carbs`, and `basal` records decoded off the UI thread via `Isolate.run`.
+  - `GET /v1/history?days=60` — Streams trailing 1–60 days of compact 5-minute `timestamp_ms`, `cgm`, `bolus`, `carbs`, and `basal` JSON records (`HttpCgmApiClient` decodes the payload off the UI thread on the client side via `Isolate.run`).
   - `GET /v1/latest` — Returns the latest 5-minute reading.
   - `POST /v1/events` — Accepts `{ "carbs", "bolus" }` to drive simplified insulin/carb momentum kinetics over subsequent readings.
   - `POST /v1/control` — Supports `set_pace` (`300s` Live vs. `5s` Fast-Forward), `step` (+5 simulated minutes), `induce_hypo`, `induce_hyper`, and `reset_normal`.
@@ -126,7 +127,7 @@ The trailing `PAST_STEPS = 6` standardized steps (30-minute window) are flattene
 
 ## 3. Neural Network Architecture & Calibration Math
 
-The upstream Keras model (`models_archive/cgm_3way_gru_film_global_5var.keras`, `698,040` bytes) is exported as an FP32 ONNX graph to `assets/cgm_model.onnx` (`499,801` bytes, ONNX opsets `15` and `2`, **`117,781` total initializer parameters**: `117,766` `FLOAT` weights + `13` `INT64` and `2` `INT32` tensor shape/index constants).
+The upstream Keras model (`models_archive/cgm_3way_gru_film_global_5var.keras`, `698,040` bytes) is exported as an FP32 ONNX graph to `assets/cgm_model.onnx` (`499,801` bytes, ONNX opset `15`, **`117,766` FP32 weights** plus `15` `INT64`/`INT32` graph shape constants).
 
 ```text
   final_temporal_input [1, 6, 3]             final_static_input [1, 5]
@@ -206,10 +207,9 @@ Evaluated chronologically (first 20% onboarding calibration / final 80% unseen f
 ### Directory Tree
 ```text
 assets/
-  cgm_model.onnx                           # FP32 ONNX export of FiLM-GRU (117,781 params; 499,801 bytes, opset 15)
+  cgm_model.onnx                           # FP32 ONNX export of FiLM-GRU (117,766 weights; 499,801 bytes, opset 15)
 models_archive/
   cgm_3way_gru_film_global_5var.keras      # Upstream trained Keras model archive (698,040 bytes)
-  user_custom_weights.keras                # Archived experimental weight file (155,159 bytes)
 lib/
   main.dart                                # App bootstrap routing between SetupFlowScreen and HomeShell
   calibration/
@@ -269,7 +269,7 @@ dart run tool/audit_project.dart
 # 3. Run static analysis
 flutter analyze
 
-# 4. Run full server, HTTP client, DSP/calibration, safety, and UI test suite (21 tests)
+# 4. Run full server, HTTP client, DSP/calibration, safety, and UI test suite
 flutter test --reporter expanded
 
 # 5. Build release Android APK (bundles assets/cgm_model.onnx)
